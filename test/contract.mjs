@@ -202,24 +202,27 @@ function check(name, condition, detail) {
   check('oversized body closes the connection', res.headers.connection === 'close', res.headers)
 }
 
-// 12. cold boot: the route is published only once both services exist, and the
-//     deferred registration actually happens when they arrive.
+// 12. cold boot: the route is published only once the webServer carrier exists,
+//     and the deferred registration actually happens when it arrives.
 {
   const ctx = makeContext({ webServer: false, connection: false, fallback: { provider: 'p', model: 'm' } })
-  check('no route before the carrier services exist', ctx.route === undefined)
+  check('no route before the carrier service exists', ctx.route === undefined)
   ctx.provide('connection')
   check('still no route with only the connection service', ctx.route === undefined)
   ctx.provide('webServer')
-  check('route is published once both services exist', ctx.route !== undefined)
+  check('route is published once the webServer exists', ctx.route !== undefined)
   const { status } = await post(ctx, JSON.stringify({ text: 'hello' }))
   check('deferred route answers like any other', status === 200, { status })
 }
 
-// 13. a composition that never provides the authorization service stays
-//     unpublished (no unauthenticated route).
+// 13. admission is now webServer-level: the registration demands `auth:
+//     'required'` so the host rejects unauthorized requests before the handler
+//     runs, and the route no longer depends on the authorization service.
 {
   const ctx = makeContext({ connection: false, fallback: { provider: 'p', model: 'm' } })
-  check('missing authorization service -> no route', ctx.route === undefined)
+  check('route publishes without the authorization service', ctx.route !== undefined)
+  check('registration demands host auth', ctx.route?.auth === 'required', { auth: ctx.route?.auth })
+  check('handler no longer returns the old 503 authorization guard', !ctx.route?.handler.toString().includes('authorization service is not available'))
 }
 
 console.log(failures === 0 ? 'ALL CHECKS PASSED' : failures + ' CHECK(S) FAILED')

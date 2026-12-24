@@ -141,20 +141,6 @@ function readJsonBody(req, limit) {
   })
 }
 
-/** Reject untrusted peers exactly like the shipped same-origin routes do. */
-function rejectUntrusted(connection, req, res) {
-  const status = connection.requestRejection(req)
-  if (status === undefined) return false
-  // Answer in JSON so the Client can name the reason instead of showing a
-  // generic failure against an empty body.
-  sendJson(res, status, {
-    ok: false,
-    code: status === 401 ? 'unauthorized' : 'rejected',
-    message: status === 401 ? 'the browser session is not authorized' : 'the request was rejected',
-  })
-  return true
-}
-
 /**
  * Resolve the provider/model the enhancement runs on.
  *
@@ -214,23 +200,19 @@ export function apply(ctx, config) {
   // Both services come up after this plugin on a cold boot, so the route must be
   // published through `inject`: reading `get('webServer')` at activation time
   // silently skipped registration and the browser then hit the SPA fallback (405).
-  ctx.inject(['connection', 'webServer'], (webCtx) => {
+  ctx.inject(['webServer'], (webCtx) => {
     const webServer = webCtx.get('webServer')
     const bodyLimit = Math.min(MAX_BODY_BYTES, settings.maxInputChars * 8 + 4096)
 
     webCtx.effect(() => webServer.register({
       kind: 'exact',
       path: ROUTE_PATH,
+      // The host moved admission from `connection.requestRejection` to
+      // webServer-level auth (`auth: 'required'`) with the token-provider
+      // migration; unauthorized requests are now rejected by the webServer
+      // before this handler runs.
+      auth: 'required',
       handler: async (req, res) => {
-        // Resolved per request as well: a disposed service must refuse, never
-        // serve. With `inject` it is present here, so this is a guard, not a
-        // boot-order dependency.
-        const connection = webCtx.get('connection')
-        if (connection === undefined || typeof connection.requestRejection !== 'function') {
-          sendJson(res, 503, { ok: false, code: 'unavailable', message: 'authorization service is not available' })
-          return
-        }
-        if (rejectUntrusted(connection, req, res)) return
       if (req.method !== 'POST') {
         res.setHeader('allow', 'POST')
         sendJson(res, 405, { ok: false, code: 'method-not-allowed', message: 'POST only' })
